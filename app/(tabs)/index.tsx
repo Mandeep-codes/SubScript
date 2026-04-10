@@ -1,29 +1,114 @@
-import "@/global.css";
-import { Text, View } from "react-native";
-import { Link } from "expo-router";
+import "@/global.css"
+import {FlatList, Image, Pressable, Text, View} from "react-native";
 import {SafeAreaView as RNSafeAreaView} from "react-native-safe-area-context";
-import {styled} from "nativewind";
-
+import { styled } from "nativewind";
+import images from "@/constants/images";
+import {HOME_BALANCE, HOME_SUBSCRIPTIONS} from "@/constants/data";
+import {icons} from "@/constants/icons";
+import {formatCurrency} from "@/lib/utils";
+import dayjs from "dayjs";
+import ListHeading from "@/components/ListHeading";
+import UpcomingSubscriptionCard from "@/components/UpcomingSubscriptionCard";
+import SubscriptionCard from "@/components/SubscriptionCard";
+import {useState, useMemo} from "react";
+import { useUser } from '@clerk/expo';
+import { useRouter } from 'expo-router';
 const SafeAreaView = styled(RNSafeAreaView);
 
-export default function Index() {
+export default function App() {
+    const { user } = useUser();
+    const router = useRouter();
+    const [expandedSubscriptionId, setExpandedSubscriptionId] = useState<string | null>(null);
+    const subscriptions = HOME_SUBSCRIPTIONS;
+
+    // Get upcoming subscriptions (active subscriptions with renewal date within next 7 days)
+    const upcomingSubscriptions = useMemo(() => {
+        const now = dayjs();
+        const nextWeek = now.add(7, 'days');
+        return subscriptions.filter(sub =>
+            sub.status === 'active' &&
+            dayjs(sub.renewalDate).isAfter(now) &&
+            dayjs(sub.renewalDate).isBefore(nextWeek)
+        ).sort((a, b) => dayjs(a.renewalDate).diff(dayjs(b.renewalDate))).map((sub) => ({
+            id: sub.id,
+            icon: sub.icon,
+            name: sub.name,
+            price: sub.price,
+            currency: sub.currency,
+            daysLeft: Math.max(dayjs(sub.renewalDate).startOf('day').diff(now.startOf('day'), 'day'), 0),
+        }));
+    }, [subscriptions]);
+
+    const handleSubscriptionPress = (item: Subscription) => {
+        setExpandedSubscriptionId((currentId) => (currentId === item.id ? null : item.id));
+    };
+
+    // Get user display name: firstName, fullName, or email
+    const displayName = user?.firstName || user?.fullName || user?.emailAddresses[0]?.emailAddress || 'User';
+
     return (
         <SafeAreaView className="flex-1 bg-background p-5">
-            <Text className="text-xl font-bold text-success">
-                Welcome to Nativewind!
-            </Text>
+            <FlatList
+                ListHeaderComponent={() => (
+                    <>
+                        <View className="home-header">
+                            <View className="home-user">
+                                <Image
+                                    source={user?.imageUrl ? { uri: user.imageUrl } : images.avatar}
+                                    className="home-avatar"
+                                />
+                                <Text className="home-user-name">{displayName}</Text>
+                            </View>
 
-            <Link href="/onboarding" className="mt-4 rounded bg-primary text-white p-4">
-                Get Started
-            </Link>
+                            <Pressable onPress={() => router.push('/settings')}>
+                                <Image source={icons.add} className="home-add-icon" />
+                            </Pressable>
+                        </View>
 
-            <Link href="/(auth)/sign-in" className="mt-4 rounded bg-primary text-white p-4">
-                Sign In
-            </Link>
+                        <View className="home-balance-card">
+                            <Text className="home-balance-label">Balance</Text>
 
-            <Link href="/(auth)/sign-up" className="mt-4 rounded bg-primary text-white p-4">
-                Sign Up
-            </Link>
+                            <View className="home-balance-row">
+                                <Text className="home-balance-amount">
+                                    {formatCurrency(HOME_BALANCE.amount)}
+                                </Text>
+                                <Text className="home-balance-date">
+                                    {dayjs(HOME_BALANCE.nextRenewalDate).format('MM/DD')}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View className="mb-5">
+                            <ListHeading title="Upcoming" />
+
+                            <FlatList
+                                data={upcomingSubscriptions}
+                                renderItem={({ item }) => (<UpcomingSubscriptionCard {...item} />)}
+                                keyExtractor={(item) => item.id}
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                ListEmptyComponent={<Text className="home-empty-state">No upcoming renewals yet.</Text>}
+                            />
+                        </View>
+
+                        <ListHeading title="All Subscriptions" />
+                    </>
+                )}
+                data={subscriptions}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                    <SubscriptionCard
+                        {...item}
+                        expanded={expandedSubscriptionId === item.id}
+                        onPress={() => handleSubscriptionPress(item)}
+                    />
+                )}
+                extraData={expandedSubscriptionId}
+                ItemSeparatorComponent={() => <View className="h-4" />}
+                showsVerticalScrollIndicator={false}
+                ListEmptyComponent={<Text className="home-empty-state">No subscriptions yet.</Text>}
+                contentContainerClassName="pb-30"
+            />
         </SafeAreaView>
     );
 }
